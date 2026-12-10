@@ -533,8 +533,9 @@ static void update_motor(uint32_t now, int32_t force) {
             motor_off();
             return;
         }
-        // Slow near each mark, with a strict cap even if the saved FFB limit is higher.
-        int32_t magnitude = clamp((error < 0 ? -error : error) / 20, 0, PWM_PERIOD * 25 / 100);
+        // Use the saved GUI PWM ceiling, tapering the drive near each mark.
+        int32_t limit = PWM_PERIOD * ffb_limit_percent / 100;
+        int32_t magnitude = clamp((error < 0 ? -error : error) * limit / 12000, 0, limit);
         motor_drive(error < 0 ? -magnitude : magnitude);
         return;
     }
