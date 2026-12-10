@@ -107,7 +107,12 @@ def send(device, operation, *values):
             6: "LEFT and RIGHT marks must be on opposite sides of CENTER.",
             7: "Measured travel is invalid or differs from --degrees by over 10%. Check the physical marks.",
             8: "Joystick positions are too close or overlap. Check both ADC axes and capture center/up/down/pull again.",
+            9: "Sweep unavailable: steering calibration, USB connection or encoder health is not ready.",
+            10: "Sweep unavailable while a game force effect is playing. Stop the game effect first.",
+            11: "Sweep unavailable while another motor command is active. Wait until PWM is zero.",
         }
+        if operation == 17 and status.result == 1:
+            raise RuntimeError("Sweep command unsupported by the firmware on the wheel. Flash the latest STM32 build.")
         reason = reasons.get(status.result, "Command rejected. Check calibration order and wheel position.")
         fault = FAULTS.get(status.fault, str(status.fault))
         raise RuntimeError(f"{reason} [operation {operation}, stage {status.stage}, fault {fault}]")
