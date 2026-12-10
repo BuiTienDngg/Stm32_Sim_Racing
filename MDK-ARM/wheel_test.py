@@ -39,7 +39,7 @@ FAULTS = {
     2: "encoder stopped under torque",
     3: "encoder moved against bench pulse",
     4: "AS5600 unavailable or magnet invalid",
-    5: "Hall/AS5600 disagreement, reset or recalibrate",
+    5: "steering sensor disagreement on older firmware",
 }
 
 
@@ -103,7 +103,7 @@ def send(device, operation, *values):
         reasons = {
             3: "AS5600 angle unavailable. Check I2C and magnet with: python wheel_test.py encoders --once",
             4: "LEFT is too close to CENTER. Check AS5600 movement and turn to the left mark.",
-            5: "Hall did not register sufficient movement. Check encoder A/B on PA6/PA7.",
+            5: "AS5600 did not register sufficient movement. Check I2C and the magnet.",
             6: "LEFT and RIGHT marks must be on opposite sides of CENTER.",
             7: "Measured travel is invalid or differs from --degrees by over 10%. Check the physical marks.",
             8: "Joystick positions are too close or overlap. Check both ADC axes and capture center/up/down/pull again.",
@@ -143,13 +143,13 @@ def open_wheel(usage_page=USAGE_PAGE):
 def calibrate(device, travel):
     print("Switch off motor power and close the game before calibrating.")
     print(f"Total travel {travel} deg. Use marks at -{travel/2:g} and +{travel/2:g} deg.")
-    print("Keep Hall and AS5600 connected. Move slowly through the full marked travel.")
+    print("Keep AS5600 connected. Move slowly through the full marked travel.")
     for command, prompt in enumerate(("CENTER", "LEFT mark", "RIGHT mark"), 1):
         input(f"Hold the wheel at {prompt} and press Enter: ")
         status = send(device, command, travel if command == 1 else 0)
         print(f"Captured raw count {status.count:+d}")
     if status.calibration_saved:
-        print("Steering limits and Hall/AS5600 ratio saved to flash. Boot with the wheel centered.")
+        print("AS5600 steering limits saved to flash. Boot with the wheel centered.")
     else:
         print("Calibration complete in RAM. Update the firmware to save it in flash.")
 
@@ -239,15 +239,12 @@ def monitor_encoders(device, once=False):
                 return
             time.sleep(0.05)
             continue
-        hall_angle = f"{hall * scale_q16 / 65536 * 360 / 4096:+8.2f}" if flags & 4 else "uncal"
         healthy = "OK" if flags & 2 else "FAULT"
-        error = absolute - fused
-        line = (f"Hall {hall:+8d} ({hall_angle} deg) | AS raw {raw:4d} "
-                f"({absolute * 360 / 4096:+8.2f} deg) | Fused {fused * 360 / 4096:+8.2f} deg | "
-                f"error {error * 360 / 4096:+6.2f} deg | magnet 0x{magnet:02X} | {healthy}")
+        line = (f"AS5600 raw {raw:4d} | steering {absolute * 360 / 4096:+8.2f} deg "
+                f"| magnet 0x{magnet:02X} | {healthy}")
         io = I2C_STATUS.get(flags >> 4, "unknown")
         if flags & 8:
-            sensor = "encoder disagreement"
+            sensor = "position lost; reset with wheel centered"
         elif magnet & 0x10:
             sensor = "magnet too weak"
         elif magnet & 0x08:
@@ -358,7 +355,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command")
     commands.add_parser("monitor", help="Show encoder, steering angle, buttons and PWM")
-    encoders = commands.add_parser("encoders", help="Compare Hall, AS5600 and fused steering angles")
+    encoders = commands.add_parser("encoders", help="Inspect AS5600 I2C steering angle and health")
     encoders.add_argument("--once", action="store_true", help="Read sensor health once and exit")
     commands.add_parser("pedals", help="Show calibrated throttle, brake and clutch")
     pedal = commands.add_parser("calibrate-pedal", help="Capture released and pressed ADC values and save to flash")

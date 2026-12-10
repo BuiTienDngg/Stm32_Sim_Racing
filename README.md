@@ -1,6 +1,6 @@
 # Stm32_Sim_Racing
 
-STM32F411 DIY FFB wheel with BTS7960, Hall + AS5600 steering, pedals, H shifter and USB HID. `MDK-ARM/Stimulation_steering_wheel.uvprojx` is the Keil project; `MDK-ARM/wheel_gui.py` is the Windows calibration interface.
+STM32F411 DIY FFB wheel with BTS7960, AS5600 I²C steering, pedals, H shifter and USB HID. `MDK-ARM/Stimulation_steering_wheel.uvprojx` is the Keil project; `MDK-ARM/wheel_gui.py` is the Windows calibration interface. PA6/PA7 Hall input is no longer used. The AS5600 angle is unwrapped across 0/4095 for multi-turn travel; start USB power with the wheel centered. If I²C data is lost, motor output stops until reset. Existing saved steering limits use AS5600 angle offsets and can be retained; recalibrate if limits are incorrect.
 
 The wheel GUI's **Hiệu chuẩn → Giới hạn lực FF** slider sets the motor's maximum PWM duty from 10% to 80%. The current firmware defaults to 35% if no limit has been saved. With the game stopped and motor idle, choose a value and click **Lưu vào flash**; the limit persists across resets. This cap applies to game force, steering end stops and motor test commands. Start low if the wheel drive slips, then increase gradually. Flash the updated STM32 firmware before using this control.
 

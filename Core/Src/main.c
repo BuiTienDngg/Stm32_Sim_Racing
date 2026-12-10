@@ -97,14 +97,10 @@ int main(void)
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
   MX_ADC1_Init();
-  MX_TIM3_Init();
+  /* PA6/PA7 Hall encoder removed; steering uses AS5600 on I2C1. */
   MX_TIM4_Init();
   MX_I2C1_Init();
   /* USER CODE BEGIN 2 */
-  if (HAL_TIM_Encoder_Start(&htim3, TIM_CHANNEL_ALL) != HAL_OK)
-  {
-    Error_Handler();
-  }
   /* Disable CCR preload so an emergency PWM stop takes effect immediately. */
   __HAL_TIM_DISABLE_OCxPRELOAD(&htim4, TIM_CHANNEL_1);
   __HAL_TIM_DISABLE_OCxPRELOAD(&htim4, TIM_CHANNEL_2);

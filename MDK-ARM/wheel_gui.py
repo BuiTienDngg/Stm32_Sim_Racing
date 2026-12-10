@@ -393,7 +393,7 @@ class WheelApp:
         header = tk.Frame(steering, bg=CARD)
         header.pack(fill="x", padx=17, pady=(13, 9))
         label(header, "01  GÓC VÔ LĂNG", 11, "bold").pack(side="left")
-        label(header, "Hall + AS5600", 9, color=MUTED).pack(side="right")
+        label(header, "AS5600 · I²C", 9, color=MUTED).pack(side="right")
         row = tk.Frame(steering, bg=CARD)
         row.pack(fill="x", padx=17)
         label(row, "Tổng góc", 10, color=MUTED).pack(side="left")

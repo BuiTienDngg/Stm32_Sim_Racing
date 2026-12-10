@@ -40,7 +40,6 @@ static const Pin buttons[] = {
 static int32_t count, center, left, right;
 static uint32_t keys;
 static uint16_t degrees;
-static int32_t hall_left;
 static uint8_t debounce[TU_ARRAY_SIZE(buttons)], stage, fault, result;
 static bool calibration_saved, bench_used;
 static int8_t raw_sign = 1, drive_direction;
@@ -429,7 +428,6 @@ void wheel_command(const uint8_t *data) {
         if (count - center > -16 && count - center < 16) { result = 4; return; }
         if (!encoder_healthy(HAL_GetTick())) { result = 3; return; }
         left = encoder_absolute_position();
-        hall_left = encoder_hall_count();
         stage = 2;
     } else if (data[0] == 3 && stage == 2) {
         if (!encoder_healthy(HAL_GetTick())) { result = 3; return; }
@@ -437,10 +435,7 @@ void wheel_command(const uint8_t *data) {
         int32_t right_offset = encoder_absolute_position() - center;
         if (left_offset < -32768 || left_offset > 32767 ||
             right_offset < -32768 || right_offset > 32767) { result = 7; return; }
-        EncoderCalibration value = {
-            encoder_hall_count() - hall_left, (int16_t)left_offset, (int16_t)right_offset, degrees
-        };
-        if (value.hall_span > -16 && value.hall_span < 16) { result = 5; return; }
+        EncoderCalibration value = {4096, (int16_t)left_offset, (int16_t)right_offset, degrees};
         if ((left_offset < 0 && right_offset < 128) ||
             (left_offset > 0 && right_offset > -128)) { result = 6; return; }
         if (!encoder_calibration_valid(&value)) { result = 7; return; }
