@@ -123,6 +123,7 @@ class WheelApp:
         self.pedal_release = {}
         self.deadzone_loaded = False
         self.ffb_limit_loaded = False
+        self.saved_ffb_limit = None
         self.sweep_running = False
         self.deadzone_values = (0, 0, 0)
         self.angle_degrees = 0
@@ -417,6 +418,7 @@ class WheelApp:
         row = tk.Frame(force, bg=CARD)
         row.pack(fill="x", padx=17, pady=8)
         self.ffb_limit = tk.IntVar(value=35)
+        self.ffb_limit.trace_add("write", lambda *_: self.update_ffb_limit_label())
         tk.Scale(row, from_=10, to=80, orient="horizontal", variable=self.ffb_limit,
                  resolution=1, length=390, bg=CARD, fg=TEXT, troughcolor=CARD_ALT,
                  highlightthickness=0).pack(side="left")
@@ -604,11 +606,28 @@ class WheelApp:
     def save_ffb_limit(self):
         percent = self.ffb_limit.get()
         self.submit("send", (16, percent),
-                    lambda _: self.ffb_limit_state.set(
-                        f"Đã lưu trần FF {percent}% vào flash"))
+                    lambda _: self.ffb_limit_saved(percent))
+
+    def ffb_limit_saved(self, percent):
+        self.saved_ffb_limit = percent
+        self.update_ffb_limit_label()
+
+    def update_ffb_limit_label(self):
+        if self.saved_ffb_limit is None or not hasattr(self, "ffb_limit_state"):
+            return
+        selected = self.ffb_limit.get()
+        self.ffb_limit_state.set(
+            f"Đã lưu: {self.saved_ffb_limit}% PWM" +
+            (f"  ·  Đang chọn: {selected}% (chưa lưu)" if selected != self.saved_ffb_limit else ""))
 
     def start_sweep(self):
         if self.sweep_running:
+            return
+        if self.saved_ffb_limit is not None and self.ffb_limit.get() != self.saved_ffb_limit:
+            messagebox.showinfo("Mức PWM chưa lưu",
+                                f"Chu trình dùng mức đã lưu {self.saved_ffb_limit}%. "
+                                "Đưa vô lăng về gần tâm, chờ PWM về 0 rồi bấm Lưu vào flash; "
+                                "hoặc đưa thanh trượt về mức đã lưu.")
             return
         self.submit("send", (17,), lambda _: self.sweep_state.set("Đang quét hành trình"))
 
@@ -646,6 +665,7 @@ class WheelApp:
                         self.map_loaded = False
                         self.deadzone_loaded = False
                         self.ffb_limit_loaded = False
+                        self.saved_ffb_limit = None
                     else:
                         self.connection.set("●  CHƯA KẾT NỐI")
                         self.connection_chip.configure(fg=AMBER)
@@ -674,8 +694,9 @@ class WheelApp:
         physical, mapped = extra[:2]
         # EXTRA_PAYLOAD is <II12B>: out[8] becomes tuple[2].
         if not self.ffb_limit_loaded and extra[6] == 0xA5:
+            self.saved_ffb_limit = extra[5]
             self.ffb_limit.set(extra[5])
-            self.ffb_limit_state.set(f"Trần hiện tại: {extra[5]}% PWM")
+            self.update_ffb_limit_label()
             self.ffb_limit_loaded = True
         elif not self.ffb_limit_loaded:
             self.ffb_limit_state.set("Cần nạp firmware mới để chỉnh trần FF")
@@ -689,7 +710,7 @@ class WheelApp:
             elif self.sweep_running:
                 self.sweep_running = False
                 self.sweep_state.set("Hoàn tất" if extra[9] == 1 else
-                                     "Dừng: không thấy góc thay đổi" if extra[9] == 2 else "Đã dừng")
+                                     "Dừng: không thấy góc thay đổi; kiểm tra PWM/cơ khí" if extra[9] == 2 else "Đã dừng")
         gear = next((str(i + 1) for i in range(6) if physical & (1 << (10 + i))),
                     "R" if physical & (1 << 16) else "N")
         self.gear_state.set(f"SỐ {gear}")

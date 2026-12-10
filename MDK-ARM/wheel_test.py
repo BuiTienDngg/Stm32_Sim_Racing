@@ -113,6 +113,8 @@ def send(device, operation, *values):
         }
         if operation == 17 and status.result == 1:
             raise RuntimeError("Sweep command unsupported by the firmware on the wheel. Flash the latest STM32 build.")
+        if operation == 16 and status.result == 1:
+            raise RuntimeError("PWM limit was not saved: motor output or a game effect is active. Move the wheel near center, wait for PWM 0%, close the game, then save again.")
         reason = reasons.get(status.result, "Command rejected. Check calibration order and wheel position.")
         fault = FAULTS.get(status.fault, str(status.fault))
         raise RuntimeError(f"{reason} [operation {operation}, stage {status.stage}, fault {fault}]")
