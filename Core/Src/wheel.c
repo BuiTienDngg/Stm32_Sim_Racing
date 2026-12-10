@@ -277,7 +277,7 @@ void wheel_command(const uint8_t *data) {
     }
     if (data[0] == 17) {
         if (!wheel_can_drive() || sweep_phase || applied_duty || pulse_direction || spin_duty ||
-            bench_used || (pid_status() & PID_STATE_PLAYING) || ffb_limit_percent > 50) return;
+            bench_used || (pid_status() & PID_STATE_PLAYING)) return;
         uint32_t now = HAL_GetTick();
         sweep_phase = 1; // Left, right five times, then center.
         sweep_cycles = 0;
