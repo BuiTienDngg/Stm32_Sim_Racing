@@ -47,6 +47,9 @@ static int8_t raw_sign = 1, drive_direction;
 static int16_t applied_duty;
 static int16_t spin_duty;
 static uint8_t ffb_limit_percent = DEFAULT_FFB_LIMIT_PERCENT;
+static uint8_t sweep_phase, sweep_cycles, sweep_result;
+static uint32_t sweep_heartbeat, sweep_started, sweep_movement_time;
+static int32_t sweep_last_position;
 static uint32_t pulse_start, movement_time;
 static int32_t last_movement;
 static int8_t pulse_direction;
@@ -192,6 +195,8 @@ static bool can_start_spin(void) {
 
 void wheel_usb_stop(void) {
     motor_off();
+    sweep_phase = 0;
+    sweep_result = 3;
     pulse_direction = 0;
     spin_duty = 0;
     bench_used = false;
@@ -250,6 +255,9 @@ void wheel_extra_status(uint8_t *out) {
     out[10] = joy_next;
     out[11] = ffb_limit_percent;
     out[12] = 0xA5; // Identifies firmware with an adjustable PWM limit.
+    out[13] = sweep_phase;
+    out[14] = sweep_cycles;
+    out[15] = sweep_result;
 }
 
 void wheel_deadzone_status(uint8_t *out) {
@@ -259,6 +267,26 @@ void wheel_deadzone_status(uint8_t *out) {
 
 void wheel_command(const uint8_t *data) {
     result = 1;
+    if (data[0] == 18) {
+        if (sweep_phase) {
+            if (data[1]) sweep_heartbeat = HAL_GetTick();
+            else { sweep_phase = 0; sweep_result = 3; motor_off(); }
+        }
+        result = 0;
+        return;
+    }
+    if (data[0] == 17) {
+        if (!wheel_can_drive() || sweep_phase || applied_duty || pulse_direction || spin_duty ||
+            bench_used || (pid_status() & PID_STATE_PLAYING) || ffb_limit_percent > 50) return;
+        uint32_t now = HAL_GetTick();
+        sweep_phase = 1; // Left, right five times, then center.
+        sweep_cycles = 0;
+        sweep_result = 0;
+        sweep_heartbeat = sweep_started = sweep_movement_time = now;
+        sweep_last_position = normalized();
+        result = 0;
+        return;
+    }
     if (data[0] == 16) {
         unsigned percent = data[1] | data[2] << 8;
         if (percent < 10 || percent > 80 || applied_duty || pulse_direction || spin_duty ||
@@ -470,6 +498,42 @@ static void sample_inputs(void) {
 }
 
 static void update_motor(uint32_t now, int32_t force) {
+    if (sweep_phase) {
+        int32_t position = normalized();
+        if (!wheel_can_drive() || (pid_status() & PID_STATE_PLAYING) ||
+            now - sweep_heartbeat > 500 || now - sweep_started > 60000) {
+            sweep_phase = 0;
+            sweep_result = 3;
+            motor_off();
+            return;
+        }
+        int32_t target = sweep_phase == 1 ? -30000 : sweep_phase == 2 ? 30000 : 0;
+        int32_t error = target - position;
+        if (error < 1000 && error > -1000) {
+            motor_off();
+            if (sweep_phase == 1) sweep_phase = 2;
+            else if (sweep_phase == 2) {
+                if (++sweep_cycles == 5) sweep_phase = 3;
+                else sweep_phase = 1;
+            } else { sweep_phase = 0; sweep_result = 1; }
+            sweep_movement_time = now;
+            sweep_last_position = position;
+            return;
+        }
+        if (position - sweep_last_position >= 80 || position - sweep_last_position <= -80) {
+            sweep_last_position = position;
+            sweep_movement_time = now;
+        } else if (now - sweep_movement_time > 700) {
+            sweep_phase = 0;
+            sweep_result = 2;
+            motor_off();
+            return;
+        }
+        // Slow near each mark, with a strict cap even if the saved FFB limit is higher.
+        int32_t magnitude = clamp((error < 0 ? -error : error) / 20, 0, PWM_PERIOD * 25 / 100);
+        motor_drive(error < 0 ? -magnitude : magnitude);
+        return;
+    }
     if (spin_duty) {
         // The unloaded motor can turn past a wheel's calibrated range.
         if (!motor_interlock() || force || now - pulse_start >= BENCH_PULSE_MS) {

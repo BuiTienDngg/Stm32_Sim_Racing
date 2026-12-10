@@ -60,9 +60,11 @@ class WheelWorker(threading.Thread):
         self.commands = commands
 
     def run(self):
+        sweep_active = False
         while True:
             try:
                 with open_wheel() as device:
+                    sweep_active = False
                     self.events.put(("connected", True))
                     while True:
                         try:
@@ -79,17 +81,26 @@ class WheelWorker(threading.Thread):
                                     answer = read_mapping(device)
                                 else:
                                     answer = send(device, *args)
+                                    if operation == "send" and args[0] == 17:
+                                        sweep_active = True
+                                    elif operation == "send" and args[0] == 18 and not args[1]:
+                                        sweep_active = False
                                 self.events.put(("result", token, answer, None))
                             except (OSError, RuntimeError) as exc:
                                 self.events.put(("result", token, None, str(exc)))
-                        self.events.put(("snapshot", {
+                        if sweep_active:
+                            send(device, 18, 1)
+                        snapshot = {
                             "status": read_status(device),
                             "pedals": read_pedal_status(device),
                             "joy": read_joystick(device),
                             "mapping": read_mapping(device),
                             "extra": read_extra(device),
                             "deadzones": read_deadzones(device),
-                        }))
+                        }
+                        if sweep_active and snapshot["extra"][7] == 0:
+                            sweep_active = False
+                        self.events.put(("snapshot", snapshot))
                         time.sleep(0.10)
             except (OSError, RuntimeError) as exc:
                 self.events.put(("connected", False, str(exc)))
@@ -112,6 +123,7 @@ class WheelApp:
         self.pedal_release = {}
         self.deadzone_loaded = False
         self.ffb_limit_loaded = False
+        self.sweep_running = False
         self.deadzone_values = (0, 0, 0)
         self.angle_degrees = 0
         self.travel_degrees = 270
@@ -413,6 +425,12 @@ class WheelApp:
         self.ffb_limit_state = tk.StringVar(value="Chờ đọc giới hạn từ firmware")
         label(force, textvariable=self.ffb_limit_state, size=10,
               color=TEAL).pack(anchor="w", padx=17, pady=(0, 13))
+        row = tk.Frame(force, bg=CARD)
+        row.pack(fill="x", padx=17, pady=(0, 12))
+        button(row, "Quét trái ↔ phải ×5, về 0", self.start_sweep).pack(side="left")
+        button(row, "DỪNG", self.stop_sweep).pack(side="left", padx=10)
+        self.sweep_state = tk.StringVar(value="Chưa chạy")
+        label(row, textvariable=self.sweep_state, size=10, color=AMBER).pack(side="left", padx=10)
 
         pedals = card(section)
         pedals.pack(fill="x", padx=22, pady=6)
@@ -589,6 +607,14 @@ class WheelApp:
                     lambda _: self.ffb_limit_state.set(
                         f"Đã lưu trần FF {percent}% vào flash"))
 
+    def start_sweep(self):
+        if self.sweep_running:
+            return
+        self.submit("send", (17,), lambda _: self.sweep_state.set("Đang quét hành trình"))
+
+    def stop_sweep(self):
+        self.submit("send", (18, 0), lambda _: self.sweep_state.set("Đã dừng"))
+
     def save_mapping(self):
         if self.actual_map is None:
             messagebox.showerror("Chưa đọc cấu hình", "Chờ kết nối và đọc bảng gán.")
@@ -653,6 +679,17 @@ class WheelApp:
             self.ffb_limit_loaded = True
         elif not self.ffb_limit_loaded:
             self.ffb_limit_state.set("Cần nạp firmware mới để chỉnh trần FF")
+        if extra[6] == 0xA5:
+            phase, cycles = extra[7], extra[8]
+            if phase:
+                self.sweep_running = True
+                self.sweep_state.set(f"Lượt {min(cycles + 1, 5)}/5 · " +
+                                     ("sang trái" if phase == 1 else
+                                      "sang phải" if phase == 2 else "về tâm"))
+            elif self.sweep_running:
+                self.sweep_running = False
+                self.sweep_state.set("Hoàn tất" if extra[9] == 1 else
+                                     "Dừng: không thấy góc thay đổi" if extra[9] == 2 else "Đã dừng")
         gear = next((str(i + 1) for i in range(6) if physical & (1 << (10 + i))),
                     "R" if physical & (1 << 16) else "N")
         self.gear_state.set(f"SỐ {gear}")
